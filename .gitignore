@@ -1,0 +1,6 @@
+.env
+*.db
+db_url.txt
+__pycache__/
+*_backup.py
+*.zip
