@@ -93,18 +93,30 @@ ALLERGEN_WORDS = {
 }
 
 
-def note_allergens(message: str, user) -> None:
-    """'no peanuts', 'allergic to dairy', 'soy vaddu' -> remembered. Only ever adds."""
+def mentioned_allergens(message: str) -> set:
+    """Allergens the user says they must avoid. Errs on the side of adding."""
     text = message.lower()
     found = set()
+    # any sentence that talks about an allergy: every food named in it counts
+    allergy = [c for c in re.split(r"[.;!?\n]|\bbut\b|\bshow\b", text)
+               if "allerg" in c and not re.search(r"\bnot allergic\b|\bno allerg", c)]
     for allergen, words in ALLERGEN_WORDS.items():
         word = f"(?:{words})"
-        if re.search(rf"\b(no|without|avoid|allergic to|allergy to)\s+{word}\b|\b{word}[ -](free|allergy|vaddu)", text):
+        if (re.search(rf"\b(no|without|avoid)\s+{word}\b|\b{word}[ -](free|vaddu|padad|padav)", text)
+                or any(re.search(rf"\b{word}\b", c) for c in allergy)):
             found.add(allergen)
-    new = found - set(user["allergens"])
+            if allergen == "tree_nut" and re.search(r"(?<!tree )(?<!tree_)\bnuts?\b", text):
+                found.add("peanut")  # plain "nuts" covers both
+    return found
+
+
+def note_allergens(message: str, user) -> List[str]:
+    """Remember allergies said in chat. Only ever adds. Returns the new ones."""
+    new = mentioned_allergens(message) - set(user["allergens"])
     if new:
         user["allergens"] = sorted(set(user["allergens"]) | new)
         _write("UPDATE users SET allergens = ? WHERE id = ?", (json.dumps(user["allergens"]), user["id"]))
+    return sorted(new)
 
 
 FILLER = {"jain", "veg", "vegetarian", "nonveg", "non-veg", "food", "meal", "dish", "dishes", "lunch", "dinner",
@@ -366,7 +378,9 @@ def run_agent(message: str, auth: str,
     """auth is the full 'Bearer <token>' header. on_event gets text and tool events while streaming."""
     user = api._get_user_by_token(auth)
     session = SESSIONS.setdefault(auth, {"history": []})
-    note_allergens(message, user)
+    added = note_allergens(message, user)
+    if added:
+        session.pop("pending", None)  # preview again with the new allergy
 
     said = " ".join(re.sub(r"[^a-z ]", " ", message.lower()).split())
     if said in YES and session.get("pending"):
@@ -418,6 +432,9 @@ def run_agent(message: str, auth: str,
         starts = [i for i, c in enumerate(contents) if c["role"] == "user" and "text" in c["parts"][0]]
         session["history"] = contents[starts[-4] if len(starts) > 4 else 0:]
     out = {"reply": reply or "I could not finish that. Please try a simpler request.", "tool_calls": calls}
+    if added:
+        names = ", ".join(a.replace("_", " ") for a in added)
+        out["reply"] = f"Saved to your profile: {names} allergy.\n" + out["reply"]
     pending = session.get("pending")
     if pending and not pending["needs_second"]:
         out["confirmation_id"] = pending["id"]

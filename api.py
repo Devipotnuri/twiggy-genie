@@ -107,6 +107,24 @@ def _estimate_eta_minutes(data: Dict[str, Any], city: Optional[str] = None) -> i
     return prep_mins + travel_mins
 
 
+ALLERGEN_ALIASES = {
+    "peanuts": ["peanut"], "groundnut": ["peanut"], "groundnuts": ["peanut"],
+    "nut": ["peanut", "tree_nut"], "nuts": ["peanut", "tree_nut"],
+    "tree nut": ["tree_nut"], "tree nuts": ["tree_nut"], "tree-nut": ["tree_nut"], "tree-nuts": ["tree_nut"],
+    "tree_nuts": ["tree_nut"], "milk": ["dairy"], "lactose": ["dairy"], "wheat": ["gluten"], "eggs": ["egg"],
+    "soya": ["soy"], "seafood": ["shellfish"], "prawn": ["shellfish"], "prawns": ["shellfish"],
+}
+
+
+def _canonical_allergens(values) -> List[str]:
+    """'Peanuts', 'tree nuts', 'milk' -> the names used in the dataset."""
+    out = set()
+    for value in values or []:
+        word = str(value).strip().lower()
+        out.update(ALLERGEN_ALIASES.get(word, [word]))
+    return sorted(w for w in out if w)
+
+
 def _get_user_by_token(authorization: Optional[str]) -> Dict[str, Any]:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Missing or invalid Bearer token")
@@ -119,7 +137,9 @@ def _get_user_by_token(authorization: Optional[str]) -> Dict[str, Any]:
     if not row:
         raise HTTPException(status_code=401, detail="Invalid token")
     user = dict(row)
-    user["allergens"] = _parse_json(user.get("allergens"), [])
+    user["allergens"] = _canonical_allergens(_parse_json(user.get("allergens"), []))
+    if str(user.get("diet") or "").strip().lower() == "vegetarian":
+        user["diet"] = "veg"
     return user
 
 
