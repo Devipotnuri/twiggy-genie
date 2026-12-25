@@ -1,11 +1,11 @@
 # Architecture
 
 ```
-Browser (/ui) ── REST ───────────────┐
-      └── /api/chat/stream ── agent.py ── Gemini
-                                     │
-                                     ▼
-Any MCP client ── /mcp ── mcp_server.py ──► api.py (business rules) ──► db.py
+Browser (/ui) ── REST ──────────────────────────────────► api.py (business rules) ──► db.py
+      └── /api/chat/stream ── agent.py ── Gemini              ▲
+                                 │ (in-process)               │
+                                 └──────────► mcp_server.py ──┘
+Any MCP client ── /mcp ───────────────────► (8 tools)
 ```
 
 | File | Role |
@@ -45,4 +45,4 @@ Without `DATABASE_URL` every table is in local SQLite.
 ## Trade-offs
 - The catalog stays local so a search does not cross the network 3000 rows at a time.
 - User data is in Postgres because serverless hosting has no lasting disk.
-- The web agent calls the backend directly to save latency. It shares the same business rules as MCP.
+- The web agent runs the same MCP tool functions as external clients, in-process with the user's bearer token, so there is no HTTP hop and rules cannot drift. Cart, menu, preview, place, track and cancel go this way. It also has `search_dishes`, `set_quantity` and `clear_cart`, which the required MCP tool set does not offer, because users ask for dishes and change quantities.

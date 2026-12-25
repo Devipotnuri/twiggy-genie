@@ -5,6 +5,7 @@ import os
 import re
 import time
 from typing import Any, Callable, Dict, List, Optional
+from types import SimpleNamespace
 from http.client import HTTPException as HttpError
 from urllib import error, request
 
@@ -43,6 +44,8 @@ STR, NUM, INT, BOOL = ({"type": t} for t in ("STRING", "NUMBER", "INTEGER", "BOO
 DECLARATIONS = [
     {"name": "search_dishes", "description": "Find dishes safe for this user in their city, from open restaurants.",
      "parameters": _s(keyword=STR, max_price=NUM, spicy=BOOL, veg_only=BOOL, max_eta_minutes=NUM)},
+    {"name": "search_restaurants", "description": "List open restaurants, only when the user asks for restaurants rather than dishes.",
+     "parameters": _s(cuisine=STR, dish=STR, veg_only=BOOL)},
     {"name": "get_menu", "description": "Safe dishes of one restaurant.",
      "parameters": _s(restaurant_id=STR)},
     {"name": "add_to_cart", "description": "Add a dish.",
@@ -216,6 +219,19 @@ def over_limit(session, new_total) -> Optional[Dict[str, Any]]:
                      "Tell the user and ask if a higher total is okay."}
 
 
+def mcp_call(tool: str, auth: str, **args) -> Dict[str, Any]:
+    """Run one of the MCP server's own tools in-process, as the user who owns this bearer token."""
+    import mcp_server  # imported here: mcp_server imports this module
+    ctx = SimpleNamespace(headers={"authorization": auth})
+    try:
+        out = getattr(mcp_server, tool)(ctx, **args)
+    except mcp_server.ToolError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if isinstance(out, list):
+        return {"restaurants": [r.model_dump() for r in out]}
+    return out.model_dump()
+
+
 def run_tool(name, args, user, auth, session, message) -> Dict[str, Any]:
     try:
         if name in ("add_to_cart", "set_quantity", "clear_cart"):
@@ -223,10 +239,11 @@ def run_tool(name, args, user, auth, session, message) -> Dict[str, Any]:
         if name == "search_dishes":
             typed = [p.get("text", "") for c in session["history"] if c["role"] == "user" for p in c["parts"]]
             return search_for_user(user, args, " ".join(typed + [message]))
+        if name == "search_restaurants":
+            return mcp_call(name, auth, cuisine=str(args.get("cuisine") or ""), dish=str(args.get("dish") or ""),
+                            veg_only=bool(args.get("veg_only")))
         if name == "get_menu":
-            menu = api.get_menu(args["restaurant_id"], authorization=auth)
-            return {"restaurant": menu["restaurant"].get("name"),
-                    "dishes": [_brief(d) for d in menu["dishes"] if _safe(d, user)]}
+            return mcp_call(name, auth, restaurant_id=args["restaurant_id"])
         if name == "add_to_cart":
             row = _rows("SELECT data FROM dishes WHERE id = ?", (args["dish_id"],))
             if row:
@@ -236,12 +253,11 @@ def run_tool(name, args, user, auth, session, message) -> Dict[str, Any]:
                 if not any(name in text.lower() for text in seen):
                     return {"error": "Not added: the user has not seen this dish. Show it and ask them first."}
                 extra = json.loads(row[0]["data"])["price"] * int(args.get("quantity") or 1)
-                blocked = over_limit(session, api.get_cart(authorization=auth)["total"] + extra)
+                blocked = over_limit(session, mcp_call("view_cart", auth)["total"] + extra)
                 if blocked:
                     return blocked
-            return api.add_to_cart(api.CartAddRequest(
-                restaurant_id=args["restaurant_id"], dish_id=args["dish_id"],
-                quantity=int(args.get("quantity") or 1)), authorization=auth)
+            return mcp_call("add_to_cart", auth, restaurant_id=args["restaurant_id"], dish_id=args["dish_id"],
+                            quantity=int(args.get("quantity") or 1))
         if name == "set_quantity":
             items = api.get_cart(authorization=auth)["items"]
             blocked = over_limit(session, sum(
@@ -251,21 +267,16 @@ def run_tool(name, args, user, auth, session, message) -> Dict[str, Any]:
                 return blocked
             return set_quantity(user, auth, args["dish_id"], args["quantity"])
         if name == "view_cart":
-            return api.get_cart(authorization=auth)
+            return mcp_call(name, auth)
         if name == "clear_cart":
             return api.clear_cart(authorization=auth)
         if name == "preview_order":
-            for item in api.get_cart(authorization=auth)["items"]:
-                row = _rows("SELECT data FROM dishes WHERE id = ?", (item["dish_id"],))
-                if not row or not _safe(json.loads(row[0]["data"]), user):
-                    return {"error": f"{item['name']} is not safe for your diet or allergies. Remove it first."}
             # the second 'yes' for big orders is enforced in _confirm, not by the model
-            p = api.preview_order(api.PreviewOrderRequest(confirm_high_value=True), authorization=auth)
+            p = mcp_call(name, auth, confirm_high_value=True)
             big = p["total_amount"] > api.HIGH_VALUE_THRESHOLD
             session["pending"] = {"id": p["confirmation_id"], "total": p["total_amount"],
                                   "needs_second": big, "shown": False}
-            return {**p, "over_budget": p["total_amount"] > user.get("budget", 0),
-                    "budget": user.get("budget"), "needs_second_confirmation": big}
+            return {**p, "budget": user.get("budget"), "needs_second_confirmation": big}
         if name in ("track_order", "cancel_order"):
             if name == "cancel_order" and "cancel" not in message.lower():
                 return {"error": "The user did not ask to cancel"}
@@ -275,8 +286,7 @@ def run_tool(name, args, user, auth, session, message) -> Dict[str, Any]:
                 if not last:
                     return {"error": "No orders yet"}
                 order_id = last[0]["order_id"]
-            fn = api.track_order if name == "track_order" else api.cancel_order
-            return fn(order_id, authorization=auth)
+            return mcp_call(name, auth, order_id=order_id)
         return {"error": f"Unknown tool {name}"}
     except HTTPException as e:
         return {"error": e.detail}
@@ -354,6 +364,8 @@ def summarize(result: Dict[str, Any]) -> str:
         return f"total ₹{result.get('total_amount')}, waiting for yes"
     if "dishes" in result:
         return f"{result.get('count', len(result['dishes']))} safe dishes"
+    if "restaurants" in result:
+        return f"{len(result['restaurants'])} restaurants"
     if "items" in result:
         return f"cart total ₹{result.get('total', 0)}"
     return str(result.get("status") or "done")
@@ -367,7 +379,7 @@ def _confirm(user, auth, session) -> Dict[str, Any]:
                 "tool_calls": []}
     session.pop("pending")
     try:
-        order = api.place_order(api.PlaceOrderRequest(confirmation_id=pending["id"]), authorization=auth)
+        order = mcp_call("place_order", auth, confirmation_id=pending["id"])
     except HTTPException as e:
         return {"reply": f"Order not placed: {e.detail}. Ask me to preview again.", "tool_calls": []}
     return {"reply": f"Order placed! ID: {order['order_id']}, total ₹{order['total_amount']}.",

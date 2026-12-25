@@ -55,7 +55,7 @@ Runs the intents in `data/intents.json` end to end. Task success, constraint vio
 Some intents ask for a dish that is not sold in that city (for example chicken biryani in Delhi). The expected result there is an empty cart with nothing swapped in.
 
 ## Known limits
-- The web agent calls the backend functions directly, not through MCP.
+- The web agent runs the MCP server's tool functions in-process (same code and checks, no HTTP hop). `search_dishes`, `set_quantity` and `clear_cart` are extra agent-only tools.
 - Only the last 4 chat turns are kept as context.
 - Delivery time estimates use a simple formula based on distance and price band.
 - On the free Gemini tier, chat stops when the daily quota ends. Menu, cart, ordering and MCP keep working.

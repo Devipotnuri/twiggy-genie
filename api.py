@@ -733,6 +733,8 @@ def cancel_order(order_id: str, authorization: Optional[str] = Header(default=No
             raise HTTPException(status_code=404, detail="Order not found")
         if row["status"] == "CANCELLED":
             return {"order_id": order_id, "status": "CANCELLED"}
+        if _simulate_order_status(dict(row)) == "DELIVERED":
+            raise HTTPException(status_code=409, detail="Order is already delivered")
         conn.execute("UPDATE orders SET status = 'CANCELLED' WHERE order_id = ?", (order_id,))
         conn.commit()
     finally:
