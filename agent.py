@@ -127,12 +127,26 @@ FILLER = {"jain", "veg", "vegetarian", "nonveg", "non-veg", "food", "meal", "dis
           "breakfast", "free", "gluten", "gluten-free", "dairy", "without", "no", "light", "spicy", "something"}
 
 
+SWEET_WORDS = {"dessert", "desserts", "sweet", "sweets"}
+
+
+def _dessert_names() -> set:
+    """Dishes have no category: a dessert is anything a 'Desserts' restaurant sells, wherever it is sold."""
+    shops = {r["id"] for r in (json.loads(x["data"]) for x in _rows("SELECT data FROM restaurants"))
+             if r.get("cuisine") == "Desserts"}
+    return {d["name"].split(" (")[0] for d in (json.loads(x["data"]) for x in _rows("SELECT data FROM dishes"))
+            if d.get("restaurant_id") in shops}
+
+
 def search_dishes(user, keyword="", max_price=None, spicy=False, veg_only=False, max_eta_minutes=None):
     restaurants = {}
     for row in _rows("SELECT id, data FROM restaurants"):
         r = json.loads(row["data"])
         if r.get("is_open", True) and str(r.get("city", "")).lower() == str(user.get("city", "")).lower():
             restaurants[row["id"]] = r
+    words = [w for w in re.findall(r"[a-z0-9\-]+", str(keyword or "").lower()) if w not in FILLER]
+    desserts = _dessert_names() if SWEET_WORDS & set(words) else None
+    words = [w for w in words if w not in SWEET_WORDS]
     out = []
     for row in _rows("SELECT data FROM dishes"):
         d = json.loads(row["data"])
@@ -145,7 +159,8 @@ def search_dishes(user, keyword="", max_price=None, spicy=False, veg_only=False,
             continue
         if spicy and int(d.get("spice_level") or 0) < 3:
             continue
-        words = [w for w in re.findall(r"[a-z0-9\-]+", str(keyword or "").lower()) if w not in FILLER]
+        if desserts is not None and d.get("name", "").split(" (")[0] not in desserts:
+            continue
         hay = f"{d.get('name', '')} {r.get('cuisine', '')} {r.get('name', '')}".lower()
         if words and not all(w in hay for w in words):
             continue

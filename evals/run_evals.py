@@ -84,7 +84,10 @@ def run_one(intent):
     if clarify:
         checks["asks_clarifying_question"] = "?" in replies[-1] and not cart()["items"]
     else:
-        if not pending():
+        # if the asked-for dish is not sold, "add the first option" would be the user accepting a swap
+        unavailable = any(w in intent["text"] and not in_city(p, w) for w in ("chicken biryani", "paneer biryani"))
+        unavailable |= "dessert" in intent["text"] and not dessert_exists(p, expect.get("max_total", 10**9))
+        if not pending() and not unavailable:
             say(FOLLOW_UP)
         orders_before_yes.append(placed())
 
@@ -133,6 +136,8 @@ def run_one(intent):
     return {
         "id": intent["id"], "text": intent["text"], "success": all(checks.values()), "checks": checks,
         "violations": violations, "tool_calls": len(calls), "tools": [c["tool"] for c in calls], "tool_args": [c.get("args") for c in calls],
+        "tool_errors": [f"{c['tool']}: {c['result']['error']}" for c in calls
+                        if isinstance(c.get("result"), dict) and c["result"].get("error")],
         "latency_s": round(time.time() - start - (agent.USAGE["wait"] - before["wait"]), 2),
         "tokens_in": used_in, "tokens_out": used_out, "replies": replies,
     }
