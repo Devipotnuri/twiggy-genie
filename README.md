@@ -2,7 +2,10 @@
 
 Order food from a web chat agent or from any MCP client. Built for India AI Open Round 2, AI Engineer (Build).
 
-Live URL: added after deployment.
+Live app: https://twiggy-genie-puce-ten.vercel.app/ui  
+Live MCP endpoint: https://twiggy-genie-puce-ten.vercel.app/mcp
+
+**Test login:** `demo@twiggy.example` / `TwiggyDemo123` (Bengaluru, veg, budget ₹500). You can also sign up.
 
 ## What is inside
 - Commerce API (FastAPI; Postgres when `DATABASE_URL` is set, SQLite otherwise): 120 restaurants, 3000 dishes, search filters, cart, preview, order, tracking, cancel.
@@ -54,8 +57,28 @@ Runs the intents in `data/intents.json` end to end. Task success, constraint vio
 
 Some intents ask for a dish that is not sold in that city (for example chicken biryani in Delhi). The expected result there is an empty cart with nothing swapped in.
 
+## Feature status
+| Feature | Status |
+|---|---|
+| Signup, login, profile (diet, allergies, budget), per-user cart and orders | Done |
+| Search filters, menus, cart, order lifecycle, closed restaurants refused | Done |
+| Remote MCP server with 8 tools | Done |
+| Genie web agent on the same tool code | Done |
+| Guardrails in code (allergen, diet, ₹2000, confirmation, injection) | Done |
+| Eval runner (40 intents) | Done |
+| Streaming replies with tool trace | Done |
+| Order tracking | Done by polling; updates are not pushed into chat |
+| Long-term preference memory | Not done (only allergies stated in chat are saved) |
+| Voice, group orders, time or weather suggestions | Not done |
+
+## AI usage
+- ChatGPT: early planning and parts of the first version of the code.
+- Claude: wrote and fixed most of the code and docs (agent, MCP server, Postgres and Vercel support, UI, evals, tests) from the problem statement and the errors I reported.
+- Me: ran it on my laptop, tested the flows, reported failures, set up GitHub, Neon and Vercel, and deployed.
+- Inside the product: Gemini (`gemini-3.5-flash-lite`) chooses tools and writes replies. It does not place orders or enforce safety rules; code does.
+
 ## Known limits
 - The web agent runs the MCP server's tool functions in-process (same code and checks, no HTTP hop). `search_dishes`, `set_quantity` and `clear_cart` are extra agent-only tools.
 - Only the last 4 chat turns are kept as context.
-- Delivery time estimates use a simple formula based on distance and price band.
+- Delivery time is an estimate: dish prep time (restaurant median in lists) plus 3 minutes per km from the city centre, not from the user's address.
 - On the free Gemini tier, chat stops when the daily quota ends. Menu, cart, ordering and MCP keep working.

@@ -149,7 +149,7 @@ def search_dishes(user, keyword="", max_price=None, spicy=False, veg_only=False,
         hay = f"{d.get('name', '')} {r.get('cuisine', '')} {r.get('name', '')}".lower()
         if words and not all(w in hay for w in words):
             continue
-        travel = api._estimate_eta_minutes(r, city=user.get("city")) - (15 + int(r.get("price_band") or 2) * 5)
+        travel = api._travel_minutes(r, city=user.get("city"))
         eta = int(d.get("prep_minutes") or 20) + travel
         if max_eta_minutes is not None and eta > float(max_eta_minutes):
             continue

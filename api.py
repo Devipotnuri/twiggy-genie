@@ -1,5 +1,7 @@
 import hashlib
 import json
+from functools import lru_cache
+from statistics import median
 import logging
 import queue
 import threading
@@ -79,7 +81,22 @@ def _simulate_order_status(order_row: Dict[str, Any], stage_seconds: int = ORDER
     return ORDER_STAGES[max(current_idx, stage_idx)]
 
 
-def _estimate_eta_minutes(data: Dict[str, Any], city: Optional[str] = None) -> int:
+@lru_cache(maxsize=1)
+def _prep_by_restaurant() -> Dict[str, int]:
+    """Typical (median) dish prep time of each restaurant."""
+    conn = get_conn()
+    try:
+        rows = conn.execute("SELECT data FROM dishes").fetchall()
+    finally:
+        conn.close()
+    times: Dict[str, list] = {}
+    for row in rows:
+        dish = _parse_json(row["data"], {})
+        times.setdefault(dish.get("restaurant_id"), []).append(int(dish.get("prep_minutes") or 20))
+    return {rid: int(median(values)) for rid, values in times.items()}
+
+
+def _travel_minutes(data: Dict[str, Any], city: Optional[str] = None) -> int:
     city_centers = {
         "bengaluru": (12.9716, 77.5946),
         "hyderabad": (17.3850, 78.4867),
@@ -103,9 +120,12 @@ def _estimate_eta_minutes(data: Dict[str, Any], city: Optional[str] = None) -> i
     except Exception:
         distance_km = 4.0
 
-    prep_mins = 15 + int(data.get("price_band") or 2) * 5
-    travel_mins = max(5, int(round(distance_km * 3.0)))
-    return prep_mins + travel_mins
+    return max(5, int(round(distance_km * 3.0)))
+
+
+def _estimate_eta_minutes(data: Dict[str, Any], city: Optional[str] = None) -> int:
+    """ETA = prep time + distance-based travel time (3 minutes per km from the city centre)."""
+    return _prep_by_restaurant().get(data.get("id"), 20) + _travel_minutes(data, city=city)
 
 
 ALLERGEN_ALIASES = {
@@ -267,6 +287,25 @@ class ChatRequest(BaseModel):
 def on_startup():
     init_db()
     seed_dataset()
+    seed_demo_user()
+
+
+DEMO_EMAIL, DEMO_PASSWORD = "demo@twiggy.example", "TwiggyDemo123"  # public test login, listed in the README
+
+
+def seed_demo_user():
+    conn = get_conn()
+    try:
+        if not conn.execute("SELECT id FROM users WHERE email = ?", (DEMO_EMAIL,)).fetchone():
+            conn.execute(
+                "INSERT INTO users (email, password_hash, name, address, city, diet, allergens, budget, token) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING",
+                (DEMO_EMAIL, _hash_password(DEMO_PASSWORD), "Demo User", "MG Road", "Bengaluru", "veg", "[]", 500,
+                 f"tg_{secrets.token_urlsafe(24)}"),
+            )
+            conn.commit()
+    finally:
+        conn.close()
 
 
 @app.get("/health")
