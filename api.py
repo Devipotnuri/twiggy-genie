@@ -6,12 +6,13 @@ import threading
 import math
 import secrets
 import uuid
+from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 from pydantic import BaseModel
 
@@ -272,9 +273,14 @@ def on_startup():
 def health():
     return {"status": "ok", "service": "twiggy-genie"}
 
+@app.get("/")
+def home():
+    return RedirectResponse("/ui")
+
+
 @app.get("/ui")
 def genie_ui():
-    return FileResponse("static/index.html")
+    return FileResponse(Path(__file__).resolve().parent / "static" / "index.html")
 
 
 

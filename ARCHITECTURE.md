@@ -5,7 +5,7 @@ Browser (/ui) ── REST ───────────────┐
       └── /api/chat/stream ── agent.py ── Gemini
                                      │
                                      ▼
-Any MCP client ── /mcp ── mcp_server.py ──► api.py (business rules) ──► SQLite (db.py)
+Any MCP client ── /mcp ── mcp_server.py ──► api.py (business rules) ──► db.py
 ```
 
 | File | Role |
@@ -30,6 +30,19 @@ It asks one short question only when the request is too vague to search. Otherwi
 ## Streaming
 `/api/chat/stream` sends one JSON object per line: `text`, `tool_start`, `tool_end`, `done`. `/api/chat` returns the same result in one response and is kept for scripts.
 
+## Data model
+| Table | Holds | Stored in |
+|---|---|---|
+| `restaurants`, `dishes` | the provided dataset, read only | local SQLite, seeded at startup |
+| `users` | login, password hash (PBKDF2), diet, allergens, budget, token | Postgres |
+| `carts` | one cart per user | Postgres |
+| `confirmations` | single-use id, cart snapshot, expiry | Postgres |
+| `orders` | items, total, status | Postgres |
+| `sessions` | chat history and pending confirmation, keyed by a hash of the token | Postgres |
+
+Without `DATABASE_URL` every table is in local SQLite.
+
 ## Trade-offs
-- SQLite keeps setup free and simple. A hosted deployment with an ephemeral disk loses users and orders on restart.
+- The catalog stays local so a search does not cross the network 3000 rows at a time.
+- User data is in Postgres because serverless hosting has no lasting disk.
 - The web agent calls the backend directly to save latency. It shares the same business rules as MCP.

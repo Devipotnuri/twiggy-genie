@@ -3,3 +3,4 @@ uvicorn
 pydantic
 python-dotenv
 mcp==2.3.0
+psycopg[binary]

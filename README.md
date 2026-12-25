@@ -5,7 +5,7 @@ Order food from a web chat agent or from any MCP client. Built for India AI Open
 Live URL: added after deployment.
 
 ## What is inside
-- Commerce API (FastAPI + SQLite): 120 restaurants, 3000 dishes, search filters, cart, preview, order, tracking, cancel.
+- Commerce API (FastAPI; Postgres when `DATABASE_URL` is set, SQLite otherwise): 120 restaurants, 3000 dishes, search filters, cart, preview, order, tracking, cancel.
 - MCP server: Streamable HTTP at `/mcp`, bearer token per user, typed schemas.
 - Web app at `/ui`: signup and profile, streaming chat with tool trace, live cart, order tracking.
 - Agent: Gemini function calling with safety rules enforced in code.
@@ -18,7 +18,7 @@ Create `.env` with your own key:
 ```
 GEMINI_API_KEY=your_key
 ```
-Optional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
+Copy `.env.example` to `.env`. Optional: `DATABASE_URL` (Postgres), `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
 ```
 python -m uvicorn api:app --port 8000
 ```
@@ -56,6 +56,6 @@ Some intents ask for a dish that is not sold in that city (for example chicken b
 
 ## Known limits
 - The web agent calls the backend functions directly, not through MCP.
-- Chat history is kept in memory and is lost on restart.
+- Only the last 4 chat turns are kept as context.
 - Delivery time estimates use a simple formula based on distance and price band.
 - On the free Gemini tier, chat stops when the daily quota ends. Menu, cart, ordering and MCP keep working.

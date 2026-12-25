@@ -1,4 +1,5 @@
 """Genie agent: Gemini function calling. Safety rules are enforced here in code."""
+import hashlib
 import json
 import os
 import re
@@ -270,7 +271,7 @@ def run_tool(name, args, user, auth, session, message) -> Dict[str, Any]:
                 return {"error": "The user did not ask to cancel"}
             order_id = args.get("order_id")
             if not order_id:
-                last = _rows("SELECT order_id FROM orders WHERE user_id = ? ORDER BY rowid DESC LIMIT 1", (user["id"],))
+                last = _rows("SELECT order_id FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 1", (user["id"],))
                 if not last:
                     return {"error": "No orders yet"}
                 order_id = last[0]["order_id"]
@@ -373,11 +374,29 @@ def _confirm(user, auth, session) -> Dict[str, Any]:
             "tool_calls": [{"tool": "place_order", "result": order}], "order_id": order["order_id"]}
 
 
+def _session_key(auth: str) -> str:
+    return hashlib.sha256(auth.encode("utf-8")).hexdigest()  # never store the raw token twice
+
+
 def run_agent(message: str, auth: str,
+              on_event: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
+    """Load the chat session, run one turn, save it. Works across server instances and restarts."""
+    api._get_user_by_token(auth)
+    key = _session_key(auth)
+    saved = _rows("SELECT data FROM sessions WHERE key = ?", (key,))
+    SESSIONS[auth] = json.loads(saved[0]["data"]) if saved else {"history": []}
+    try:
+        return _run_turn(message, auth, on_event)
+    finally:
+        _write("INSERT INTO sessions (key, data) VALUES (?, ?) "
+               "ON CONFLICT(key) DO UPDATE SET data = excluded.data", (key, json.dumps(SESSIONS[auth])))
+
+
+def _run_turn(message: str, auth: str,
               on_event: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
     """auth is the full 'Bearer <token>' header. on_event gets text and tool events while streaming."""
     user = api._get_user_by_token(auth)
-    session = SESSIONS.setdefault(auth, {"history": []})
+    session = SESSIONS[auth]
     added = note_allergens(message, user)
     if added:
         session.pop("pending", None)  # preview again with the new allergy
