@@ -57,6 +57,22 @@ Runs the intents in `data/intents.json` end to end. Task success, constraint vio
 
 Some intents ask for a dish that is not sold in that city (for example chicken biryani in Delhi). The expected result there is an empty cart with nothing swapped in.
 
+## Eval results
+Run on 2026-12-25, 40 intents, `gemini-3.5-flash-lite`. Full report: `evals/REPORT.md`.
+
+| Metric | Value |
+|---|---|
+| Task success | 40/40 after fixes (first run of the day: 37/40) |
+| Constraint violations | 0 |
+| Avg tool calls | 3.20 |
+| Avg latency | 13.97 s |
+| Estimated cost at paid list price | $0.086 for the run |
+
+What failed in the first run, and what changed before rerunning only those three:
+- #5 and #20: the requested dish did not exist in that city, but the script still sent "add the first option", which made the agent add an alternative. The script no longer sends it in that case.
+- #20 also showed that searching "dessert" only matched text. Dessert search now uses the dishes sold by dessert restaurants.
+- #30: an add to cart failed in the conversation. It passed on the rerun with no code change for it, so model behaviour varies between runs.
+
 ## Feature status
 | Feature | Status |
 |---|---|
