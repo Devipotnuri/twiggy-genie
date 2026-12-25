@@ -81,6 +81,7 @@ h3{margin:0 0 10px;font-size:15px}
       <div id="msgs"></div>
       <form onsubmit="send(event)" style="display:flex;gap:8px;margin-top:10px">
         <input id="prompt" placeholder="spicy veg food under 300, no peanuts" style="flex:1;min-width:0" required>
+        <button type="button" class="go" id="mic" onclick="listen()" title="Speak your order" aria-label="Speak your order" hidden>🎤</button>
         <button class="go">Send</button>
       </form>
     </div>
@@ -275,6 +276,22 @@ async function send(e) {
   if (d.confirmation_id) showConfirm(d.confirmation_id);
   if (d.order_id) follow(d.order_id);
   loadCart();
+}
+// Voice input: the browser turns speech into text. The user reads it and presses Send, so a
+// misheard word can never place an order on its own.
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+if (Speech) $("mic").hidden = false;
+function listen() {
+  if (rec) { rec.stop(); return; }
+  const hint = $("prompt").placeholder;
+  rec = new Speech();
+  rec.lang = "en-IN"; rec.interimResults = true;
+  rec.onresult = e => $("prompt").value = Array.from(e.results, r => r[0].transcript).join("");
+  rec.onerror = e => $("prompt").placeholder = e.error === "not-allowed" ? "Allow the microphone to use voice" : "Did not catch that. Tap the mic again";
+  rec.onend = () => { rec = null; $("mic").textContent = "🎤"; $("prompt").focus(); setTimeout(() => $("prompt").placeholder = hint, 3000); };
+  $("mic").textContent = "⏹️"; $("prompt").placeholder = "Listening…";
+  rec.start();
 }
 function copyToken() { navigator.clipboard.writeText(token); $("copyBtn").textContent = "Copied ✓"; setTimeout(() => $("copyBtn").textContent = "Copy token", 1500); }
 try { token = localStorage.getItem("tg_token") || ""; } catch (e) {}

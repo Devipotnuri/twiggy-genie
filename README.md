@@ -85,7 +85,8 @@ What failed in the first run, and what changed before rerunning only those three
 | Streaming replies with tool trace | Done |
 | Order tracking | Done by polling; updates are not pushed into chat |
 | Long-term preference memory | Not done (only allergies stated in chat are saved) |
-| Voice, group orders, time or weather suggestions | Not done |
+| Voice input (mic button, browser speech recognition, en-IN; the user reviews the text and presses Send) | Done in browsers that support it, such as Chrome |
+| Voice replies, group orders, time or weather suggestions | Not done |
 
 ## AI usage
 - ChatGPT: early planning and parts of the first version of the code.
